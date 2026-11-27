@@ -54,6 +54,8 @@ def save_users(cred_path, users):
         ) as temp_file:
             for user_id in sorted(users):
                 user_data = users[user_id]
+
+                
                 temp_file.write(
                     repr(user_data) + "\n"
                 )
@@ -86,14 +88,6 @@ def register(cred_path):
     name = input("Enter Full Name: ").strip()
     email = input("Enter Email Address: ").strip()
 
-    existing_emails = {
-        user.get("Email", "").casefold()
-        for user in users.values()
-    }
-
-    while email.casefold() in existing_emails:
-        print("Email already exists. Please try again.")
-        email = input("Enter Email Address: ").strip()
     # compile & check password format (at least 8 characters, one uppercase, one lowercase, one number, one special character) 
     regexpass_format = r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+{}\[\]:;<>,.?~\\/-]).{8,}$"
     regexpass = re.compile(regexpass_format)
@@ -111,20 +105,23 @@ def register(cred_path):
     # Encrypt the password here
     password_hash = create_salted_hash(password)
 
-    new_id = max(
-        users.keys(),
-        default=0,
-    ) + 1
-
-    users[new_id] = {
-        "User_ID": new_id,
-        "Email": email,
-        "Full_Name": name,
-        "Password": password_hash,
-
-        # Contacts.py owns and modifies this section.
-        "Contacts": [],
-    }
+    for user_id, user in users.items():
+        if user.get("Email", "") == email:
+            user.update({
+                "Email": email,
+                "Full_Name": name,
+                "Password": password_hash,
+            })
+            break
+    else:
+        user_id = max(users.keys(), default=0) + 1
+        users[user_id] = {
+            "User_ID": user_id,
+            "Email": email,
+            "Full_Name": name,
+            "Password": password_hash,
+            "Contacts": [],
+        }
 
     if not save_users(cred_path, users):
         print("Registration was not saved.")
@@ -133,8 +130,7 @@ def register(cred_path):
     print("Passwords Match.")
     print("User Registered.")
 
-    return new_id
-
+    return user_id
 
 def login(cred_path):
     users = load_users(cred_path)
@@ -146,19 +142,13 @@ def login(cred_path):
         (
             user
             for user in users.values()
-            if user.get("Email", "").casefold()
-            == entered_email.casefold()
+            if user.get("Email", "") == entered_email
         ),
         None,
     )
-
-    if matching_user is None:
-        print("Email not registered.")
-        return None
-
     entered_password = getpass("Enter Password: ")
-    # decrypt the password here 
-    if not verify_password(matching_user.get("Password", {}), entered_password):
+    # Verify the password against the stored salted hash. 
+    if (matching_user is None) or (not verify_password(matching_user.get("Password", {}), entered_password)):
     # if not hmac.compare_digest(entered_password, matching_user.get("Password", ""),):
         print("Email and Password Combination Invalid.")
         return None
