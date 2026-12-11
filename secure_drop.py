@@ -1,43 +1,39 @@
 import os
-from users import load_users, login, register
+from users import login, register
 from contact import add_contact, list_contacts
-from crypt import verify_password
+from crypt import wipe_key
+from network import NetworkNode
 
 CRED_PATH = "user_creds.txt"
 
 
 def show_help():
-    print('"add"  -> Add a new contact')
-    print('"list" -> List saved contacts')
-    print('"send" -> Transfer file to contact')
-    print('"help" -> Show commands')
-    print('"exit" -> Exit SecureDrop')
+    print('"add"      -> Add a new contact')
+    print('"contacts" -> List all saved contacts')
+    print('"list"     -> List all online contacts')
+    print('"help"     -> Show commands')
+    print('"exit"     -> Exit SecureDrop')
 
 
-def send_file(cred_path, user_id):
-    print("Sending file to contact")
-
-    # Add file-transfer code here later.
-
-
-# Given input from user, call the appropriate function
-def scan_input(cred_path, user_id):
-    current_input = input("").strip().lower()
+def scan_input(user_id, key, node):
+    current_input = input("secure_drop> ").strip().lower()
 
     match current_input:
         case "add":
-            add_contact(cred_path, user_id)
+            add_contact(user_id, key)
+
+        case "contacts":
+            list_contacts(user_id, key)
 
         case "list":
-            list_contacts(cred_path, user_id)
+            node.list_online_contacts()
 
-        case "send":
-            send_file(cred_path, user_id)
-    
         case "help":
             show_help()
-    
+
         case "exit":
+            node.stop()
+            wipe_key(key)
             print("Exiting SecureDrop")
             exit()
 
@@ -46,22 +42,31 @@ def scan_input(cred_path, user_id):
 
     return True
 
+
 def main():
-# check if local user cred file has info, if so load users and prompt for login, if not prompt for registration
     if os.path.exists(CRED_PATH) and os.path.getsize(CRED_PATH) == 0:
-            os.remove(CRED_PATH)
+        os.remove(CRED_PATH)
     if not os.path.exists(CRED_PATH):
-        idNumber = register(CRED_PATH)
+        register(CRED_PATH)
         exit()
     else:
-        idNumber = login(CRED_PATH)
+        idNumber, key = login(CRED_PATH)
 
     if idNumber is None:
         return
-    
-# if login is successful, scan for user input 
-    while True:
-        scan_input(CRED_PATH, idNumber)
+
+    node = NetworkNode(idNumber, key)
+    node.start()
+
+    try:
+        while True:
+            scan_input(idNumber, key, node)
+    except (KeyboardInterrupt, EOFError):
+        print("\nExiting SecureDrop")
+    finally:
+        node.stop()
+        wipe_key(key)
+
 
 if __name__ == "__main__":
     main()

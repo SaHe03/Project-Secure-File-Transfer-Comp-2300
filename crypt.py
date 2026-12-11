@@ -1,10 +1,9 @@
-import base64
 import hmac
-import json
-from Crypto.Cipher import AES
+import string
 from Crypto.Protocol.KDF import PBKDF2
 from Crypto.Hash import SHA256
 from Crypto.Random import get_random_bytes
+from Crypto.Cipher import AES
 
 
 def create_salted_hash(password):
@@ -21,34 +20,37 @@ def verify_password(stored_hash, password):
     return hmac.compare_digest(passhash, hash)
 
 
-def derive_storage_key(password, salt_hex):
-    """Make a key from the user's password for encrypted local data."""
+# 8+ chars, upper, lower, number, symbol
+def is_strong_password(password):
+    return (len(password) >= 8
+            and any(c.islower() for c in password)
+            and any(c.isupper() for c in password)
+            and any(c.isdigit() for c in password)
+            and any(c in string.punctuation for c in password))
+
+
+# password -> 32-byte key (separate salt from the hash)
+def derive_key(password, salt_hex):
     salt = bytes.fromhex(salt_hex)
-    return PBKDF2(password, salt, 32, count=500000, hmac_hash_module=SHA256)
+    return bytearray(PBKDF2(password, salt, 32, count=1000000, hmac_hash_module=SHA256))
 
 
-def encrypt_data(data, key):
-    """Encrypt JSON data with AES-GCM (also detects changes/tampering)."""
-    plain_text = json.dumps(data, sort_keys=True).encode("utf-8")
-    cipher = AES.new(key, AES.MODE_GCM)
-    cipher_text, tag = cipher.encrypt_and_digest(plain_text)
-
-    return {
-        "nonce": base64.b64encode(cipher.nonce).decode("ascii"),
-        "tag": base64.b64encode(tag).decode("ascii"),
-        "ciphertext": base64.b64encode(cipher_text).decode("ascii"),
-    }
+# zero out the key
+def wipe_key(key):
+    for i in range(len(key)):
+        key[i] = 0
 
 
-def decrypt_data(package, key):
-    """Decrypt AES-GCM data, or return None if it was changed."""
-    try:
-        nonce = base64.b64decode(package["nonce"])
-        tag = base64.b64decode(package["tag"])
-        cipher_text = base64.b64decode(package["ciphertext"])
+# AES-GCM encrypt (tag detects tampering)
+def encrypt(key, data):
+    nonce = get_random_bytes(12)
+    cipher = AES.new(bytes(key), AES.MODE_GCM, nonce=nonce)
+    ciphertext, tag = cipher.encrypt_and_digest(data)
+    return {"nonce": nonce.hex(), "ciphertext": ciphertext.hex(), "tag": tag.hex()}
 
-        cipher = AES.new(key, AES.MODE_GCM, nonce=nonce)
-        plain_text = cipher.decrypt_and_verify(cipher_text, tag)
-        return json.loads(plain_text.decode("utf-8"))
-    except (KeyError, ValueError, TypeError, json.JSONDecodeError):
-        return None
+
+# raises ValueError if tampered or wrong key
+def decrypt(key, record):
+    cipher = AES.new(bytes(key), AES.MODE_GCM, nonce=bytes.fromhex(record["nonce"]))
+    return cipher.decrypt_and_verify(bytes.fromhex(record["ciphertext"]),
+                                     bytes.fromhex(record["tag"]))

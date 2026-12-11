@@ -1,47 +1,35 @@
-from users import load_users, save_users, get_logged_in_session
-from crypt import decrypt_data, encrypt_data
+import json
+from crypt import encrypt, decrypt
 
 
-def get_contacts(user):
-    """Read and decrypt the user's contact list."""
-    session = get_logged_in_session()
-    if session is None:
-        print("You must log in first.")
+# contacts file is encrypted with the login key
+def contacts_path(user_id):
+    return f"user_{user_id}_contacts.txt"
+
+
+def load_contacts(user_id, key):
+    try:
+        with open(contacts_path(user_id), "r", encoding="utf-8") as f:
+            record = json.load(f)
+        return json.loads(decrypt(key, record))
+    except (OSError, ValueError, KeyError):
+        print("Contacts file could not be read or was tampered with.")
         return None
 
-    stored_contacts = user.get("Contacts")
 
-    if stored_contacts is None:
-        return []
-
-    contacts = decrypt_data(stored_contacts, session["storage_key"])
-    if contacts is None:
-        print("Contact list could not be decrypted. It may have been tampered with.")
-        return None
-
-    if not isinstance(contacts, list):
-        print("The contact section has an invalid format.")
-        return None
-
-    return contacts
-
-
-def save_contacts(cred_path, users, user, contacts):
-    session = get_logged_in_session()
-    if session is None:
+def save_contacts(user_id, key, contacts):
+    record = encrypt(key, json.dumps(contacts).encode("utf-8"))
+    try:
+        with open(contacts_path(user_id), "w", encoding="utf-8") as f:
+            json.dump(record, f)
+        return True
+    except OSError as error:
+        print(f"Could not save contacts: {error}")
         return False
 
-    user["Contacts"] = encrypt_data(contacts, session["storage_key"])
-    return save_users(cred_path, users)
 
-
-def add_contact(cred_path, user_id):
-    users = load_users(cred_path)
-    if user_id not in users:
-        print("User could not be found.")
-        return False
-    user = users[user_id]
-    contacts = get_contacts(user)
+def add_contact(user_id, key):
+    contacts = load_contacts(user_id, key)
     if contacts is None:
         return False
     contact_name = input("Enter Full Name: ").strip()
@@ -61,38 +49,24 @@ def add_contact(cred_path, user_id):
         "Email": contact_email,
     }
 
-    replaced = False
-    for index, old_contact in enumerate(contacts):
-        if (
-            isinstance(old_contact, dict)
-            and old_contact.get("Email", "").casefold()
-            == contact_email.casefold()
-        ):
+# if email matches an existing contact, overwrite exising contact, otherwise add new contact
+    for index, existing in enumerate(contacts):
+        if existing.get("Email", "").casefold() == contact_email.casefold():
             contacts[index] = contact
-            replaced = True
             break
-
-    if not replaced:
+    else:
         contacts.append(contact)
 
-    if not save_contacts(cred_path, users, user, contacts):
+    if not save_contacts(user_id, key, contacts):
         print("Contact was not saved.")
         return False
 
-    if replaced:
-        print("Contact Updated.")
-    else:
-        print("Contact Added.")
+    print("Contact Added")
     return True
 
 
-def list_contacts(cred_path, user_id):
-    users = load_users(cred_path)
-    if user_id not in users:
-        print("User could not be found.")
-        return
-
-    contacts = get_contacts(users[user_id])
+def list_contacts(user_id, key):
+    contacts = load_contacts(user_id, key)
 
     if contacts is None:
         return
