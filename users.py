@@ -4,7 +4,16 @@ import os
 import re
 import tempfile
 from getpass import getpass
-from crypt import create_salted_hash, verify_password
+from crypt import (
+    create_salted_hash,
+    decrypt_data,
+    derive_storage_key,
+    encrypt_data,
+    verify_password,
+)
+from Crypto.Random import get_random_bytes
+
+_logged_in_session = None
 
 def load_users(cred_path):
     users = {}
@@ -105,12 +114,16 @@ def register(cred_path):
     # Encrypt the password here
     password_hash = create_salted_hash(password)
 
+    storage_salt = get_random_bytes(16).hex()
+    storage_key = derive_storage_key(password, storage_salt)
+
     for user_id, user in users.items():
         if user.get("Email", "") == email:
             user.update({
                 "Email": email,
                 "Full_Name": name,
                 "Password": password_hash,
+                "Storage_Salt": storage_salt,
             })
             break
     else:
@@ -120,7 +133,8 @@ def register(cred_path):
             "Email": email,
             "Full_Name": name,
             "Password": password_hash,
-            "Contacts": [],
+            "Storage_Salt": storage_salt,
+            "Contacts": encrypt_data([], storage_key),
         }
 
     if not save_users(cred_path, users):
@@ -156,4 +170,20 @@ def login(cred_path):
     print("Welcome to SecureDrop.")
     print('Type "help" for commands.')
 
+    storage_salt = matching_user.get("Storage_Salt", "")
+    if not storage_salt:
+        print("Contact storage was not configured correctly.")
+        return None
+
+    storage_key = derive_storage_key(entered_password, storage_salt)
+
+    global _logged_in_session
+    _logged_in_session = {
+        "user_id": matching_user["User_ID"],
+        "storage_key": storage_key,
+    }
+
     return matching_user["User_ID"]
+
+def get_logged_in_session():
+    return _logged_in_session

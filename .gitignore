@@ -1,0 +1,10 @@
+# Local environment
+.venv/
+__pycache__/
+
+# Local credentials and generated test identities
+user_creds.txt
+test_certificates/
+
+# Extracted course text
+course_relevant_text.txt

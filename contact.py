@@ -1,15 +1,38 @@
-from users import load_users, save_users
-from crypt import verify_password
+from users import load_users, save_users, get_logged_in_session
+from crypt import decrypt_data, encrypt_data
+
 
 def get_contacts(user):
-    contacts = user.get("Contacts")
+    """Read and decrypt the user's contact list."""
+    session = get_logged_in_session()
+    if session is None:
+        print("You must log in first.")
+        return None
+
+    stored_contacts = user.get("Contacts")
+
+    if stored_contacts is None:
+        return []
+
+    contacts = decrypt_data(stored_contacts, session["storage_key"])
     if contacts is None:
-        contacts = []
-        user["Contacts"] = contacts
+        print("Contact list could not be decrypted. It may have been tampered with.")
+        return None
+
     if not isinstance(contacts, list):
         print("The contact section has an invalid format.")
         return None
+
     return contacts
+
+
+def save_contacts(cred_path, users, user, contacts):
+    session = get_logged_in_session()
+    if session is None:
+        return False
+
+    user["Contacts"] = encrypt_data(contacts, session["storage_key"])
+    return save_users(cred_path, users)
 
 
 def add_contact(cred_path, user_id):
@@ -33,31 +56,33 @@ def add_contact(cred_path, user_id):
         print("Contact email cannot be empty.")
         return False
 
-    email_exists = any(
-        isinstance(contact, dict)
-        and contact.get("Email", "").casefold() == contact_email.casefold()
-        for contact in contacts
-    )
-
-    
-# if email matches an existing contact, overwrite exising contact, otherwise add new contact
-# need to update    
-    if email_exists:
-        print("Contact already exists.")
-        return False
-
     contact = {
         "Full_Name": contact_name,
         "Email": contact_email,
     }
 
-    contacts.append(contact)
+    replaced = False
+    for index, old_contact in enumerate(contacts):
+        if (
+            isinstance(old_contact, dict)
+            and old_contact.get("Email", "").casefold()
+            == contact_email.casefold()
+        ):
+            contacts[index] = contact
+            replaced = True
+            break
 
-    if not save_users(cred_path, users):
+    if not replaced:
+        contacts.append(contact)
+
+    if not save_contacts(cred_path, users, user, contacts):
         print("Contact was not saved.")
         return False
-    
-    print("Contact Added")
+
+    if replaced:
+        print("Contact Updated.")
+    else:
+        print("Contact Added.")
     return True
 
 

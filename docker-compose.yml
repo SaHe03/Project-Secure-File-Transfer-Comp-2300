@@ -1,0 +1,16 @@
+services:
+  alice:
+    build: .
+    volumes:
+      - ./test_certificates/ca_certificate.pem:/identity/ca_certificate.pem:ro
+      - ./test_certificates/alice_certificate.pem:/identity/user_certificate.pem:ro
+      - ./test_certificates/alice_private_key.pem:/identity/user_private_key.pem:ro
+    command: ["python", "verify_identity.py", "/identity/ca_certificate.pem", "/identity/user_certificate.pem", "/identity/user_private_key.pem"]
+
+  bob:
+    build: .
+    volumes:
+      - ./test_certificates/ca_certificate.pem:/identity/ca_certificate.pem:ro
+      - ./test_certificates/bob_certificate.pem:/identity/user_certificate.pem:ro
+      - ./test_certificates/bob_private_key.pem:/identity/user_private_key.pem:ro
+    command: ["python", "verify_identity.py", "/identity/ca_certificate.pem", "/identity/user_certificate.pem", "/identity/user_private_key.pem"]
