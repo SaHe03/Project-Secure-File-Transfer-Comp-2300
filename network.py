@@ -6,12 +6,16 @@ import struct
 import threading
 import time
 import uuid
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from certs import CA_CERT
 from contact import load_contacts
+from file_transfer import MAX_FILE_BYTES, prepare_file, receive_file_bytes, send_file_bytes
 
 UDP_DISCOVERY_PORT = 50000
 MAX_HEADER_BYTES = 1024 * 1024
+FILE_OFFER_TIMEOUT = 60.0
 
 
 def send_json(sock, payload):
@@ -62,6 +66,41 @@ class NetworkNode:
         self.tcp_server = None
         self.udp_server = None
         self.tcp_port = None
+        self._offer_lock = threading.Lock()
+        self._pending_offer = None
+
+    # Show one pending offer and wait for the CLI to answer it.
+    def _wait_for_file_approval(self, peer_email, filename, size):
+        offer = {"event": threading.Event(), "accepted": False}
+
+        with self._offer_lock:
+            if self._pending_offer is not None:
+                return False
+
+            self._pending_offer = offer
+            print(
+                f"\nContact {peer_email!r} is sending {filename!r} "
+                f"({size:,} bytes). Accept (y/n)? ",
+                end="",
+                flush=True,
+            )
+
+        answered = offer["event"].wait(timeout=FILE_OFFER_TIMEOUT)
+
+        with self._offer_lock:
+            self._pending_offer = None
+            return answered and offer["accepted"]
+
+    # Record the CLI's decision and wake the receiving connection handler.
+    def answer_file_offer(self, accepted):
+        with self._offer_lock:
+            offer = self._pending_offer
+            if offer is None or offer["event"].is_set():
+                return False
+
+            offer["accepted"] = accepted
+            offer["event"].set()
+            return True
 
     def _build_ssl_context(self, server_side=False):
         purpose = ssl.PROTOCOL_TLS_SERVER if server_side else ssl.PROTOCOL_TLS_CLIENT
@@ -205,6 +244,9 @@ class NetworkNode:
                 break
             threading.Thread(target=self._handle_client, args=(raw_conn, addr), daemon=True).start()
 
+    # Route the first request on a mutually authenticated TLS connection.
+    # The earlier checkpoint always declined file offers to verify the reply path.
+    # Offers from saved contacts now go to approval with the header read here.
     def _handle_client(self, raw_conn, addr):
         conn = None
         try:
@@ -212,12 +254,19 @@ class NetworkNode:
             conn = self._wrap_socket(raw_conn, server_side=True)
             peer_email = get_cert_email(conn)
             req = recv_json(conn)
+            if not isinstance(req, dict):
+                return
 
             if req.get("type") == "CHECK_CONTACT":
                 if self._is_saved_contact(peer_email):
                     send_json(conn, {"status": "OK"})
                 else:
                     send_json(conn, {"status": "NO"})
+            elif req.get("type") == "FILE_TRANSFER":
+                if not self._is_saved_contact(peer_email):
+                    send_json(conn, {"type": "FILE_REJECTED"})
+                    return
+                self.receive_file(conn, req, peer_email)
         except (OSError, ssl.SSLError, ValueError, KeyError, ConnectionError):
             pass
         finally:
@@ -264,3 +313,115 @@ class NetworkNode:
                 print(f"* {name} <{email}>")
 
         return online
+    
+    # Offer the file over the connected socket and wait one minute for approval.
+    # After approval, restore the transfer timeout and send exactly the advertised
+    # byte count. FILE_SAVED confirms the receiver matched the hash and saved it.
+    def send_file(self, sock, source, offer):
+        send_json(sock, offer)
+
+        previous_timeout = sock.gettimeout()
+        sock.settimeout(FILE_OFFER_TIMEOUT)
+        try:
+            reply = recv_json(sock)
+        finally:
+            sock.settimeout(previous_timeout)
+        if reply == {"type": "FILE_REJECTED"}:
+            raise ConnectionError("The recipient received the offer but did not accept it.")
+        if reply != {"type": "FILE_READY"}:
+            raise ConnectionError("Unexpected response to the file offer.")
+        print("Contact has accepted the transfer request.")
+
+        send_file_bytes(sock, source, offer["size"])
+
+        reply = recv_json(sock)
+        if reply == {"type": "FILE_FAILED", "reason": "HASH_MISMATCH"}:
+            raise OSError("The receiver found a SHA-256 mismatch and discarded the file.")
+        if reply != {"type": "FILE_SAVED"}:
+            raise ConnectionError("The receiver did not confirm the save.")
+
+    # Use the parsed offer because the sender is already waiting for FILE_READY.
+    # After approval, hash the bytes written to a temporary file. Link it into
+    # place only on a match, preserving any existing file with the same name.
+    def receive_file(self, sock, req, peer_email):
+        file_name = req.get("name")
+        file_size = req.get("size")
+        expected_sha256 = req.get("sha256")
+        if (
+            not isinstance(file_name, str)
+            or not file_name.isprintable()
+            or file_name in {".", ".."}
+            or "/" in file_name
+            or "\\" in file_name
+            or type(file_size) is not int
+            or not 0 <= file_size <= MAX_FILE_BYTES
+            or not isinstance(expected_sha256, str)
+            or len(expected_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in expected_sha256)
+        ):
+            send_json(sock, {"type": "FILE_REJECTED"})
+            return
+
+        save_dir = Path("received")
+        destination = save_dir / file_name
+        if os.path.lexists(destination) or not self._wait_for_file_approval(
+            peer_email, file_name, file_size
+        ):
+            send_json(sock, {"type": "FILE_REJECTED"})
+            return
+
+        save_dir.mkdir(exist_ok=True)
+        with TemporaryDirectory(dir=save_dir) as scratch:
+            partial = Path(scratch) / "transfer.part"
+            with partial.open("wb") as dest:
+                send_json(sock, {"type": "FILE_READY"})
+                hash_matches = receive_file_bytes(sock, dest, file_size, expected_sha256)
+
+            if not hash_matches:
+                send_json(sock, {"type": "FILE_FAILED", "reason": "HASH_MISMATCH"})
+                return
+
+            os.link(partial, destination)
+
+        send_json(sock, {"type": "FILE_SAVED"})
+
+
+    # Hash the file before opening a connection so the peer does not wait for the offer.
+    # Discover candidate addresses, then verify the intended contact by certificate.
+    # Once a transfer starts, let errors reach the CLI because retrying could
+    # send the same file twice.
+    def send_file_to_contact(self, recipient_email, file_path):
+        if not self._is_saved_contact(recipient_email):
+            raise ValueError(f"{recipient_email} is not a saved contact.")
+
+        with open(file_path, "rb") as source:
+            file_size, sha256 = prepare_file(source)
+            offer = {
+                "type": "FILE_TRANSFER",
+                "name": os.path.basename(file_path),
+                "size": file_size,
+                "sha256": sha256,
+            }
+
+            for address in self.discover_peers():
+                try:
+                    raw_sock = socket.create_connection(address, timeout=3.0)
+                except OSError:
+                    continue
+
+                with raw_sock:
+                    try:
+                        sock = self._wrap_socket(raw_sock, server_side=False)
+                    except OSError:
+                        continue
+
+                    with sock:
+                        peer_email = get_cert_email(sock)
+                        if not peer_email or peer_email.casefold() != recipient_email.casefold():
+                            continue
+
+                        sock.settimeout(10.0)
+                        self.send_file(sock, source, offer)
+                        return
+
+        raise ConnectionError(f"Could not connect to {recipient_email}.")

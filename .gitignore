@@ -8,3 +8,11 @@ test_certificates/
 
 # Extracted course text
 course_relevant_text.txt
+
+.DS_Store
+ca_cert.pem
+ca_key.pem
+user_*_cert.pem
+user_*_key.pem
+user_*_contacts.txt
+

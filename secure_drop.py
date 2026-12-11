@@ -11,14 +11,26 @@ def show_help():
     print('"add"      -> Add a new contact')
     print('"contacts" -> List all saved contacts')
     print('"list"     -> List all online contacts')
+    print('"send"     -> Send a file to an online contact')
     print('"help"     -> Show commands')
     print('"exit"     -> Exit SecureDrop')
+    
 
 
+# Read commands and file-offer answers from the same terminal input loop.
 def scan_input(user_id, key, node):
-    current_input = input("secure_drop> ").strip().lower()
+    line = input("secure_drop> ").strip()
+    answer = line.lower()
+    if answer in {"y", "n"} and node.answer_file_offer(answer == "y"):
+        return True
 
-    match current_input:
+    parts = line.split(maxsplit=2)
+    if not parts:
+        return True
+
+    command, *args = parts
+
+    match command.lower():
         case "add":
             add_contact(user_id, key)
 
@@ -27,6 +39,18 @@ def scan_input(user_id, key, node):
 
         case "list":
             node.list_online_contacts()
+
+        case "send":
+            if len(args) != 2:
+                print("Usage: send <recipient-email> <file-path>")
+                return True
+            recipient_email, file_path = args
+            try:
+                node.send_file_to_contact(recipient_email, file_path)
+            except (OSError, ValueError) as exc:
+                print(f"Transfer not confirmed: {exc}")
+            else:
+                print("File sent and saved by the recipient.")
 
         case "help":
             show_help()
