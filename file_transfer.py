@@ -30,7 +30,6 @@ def send_file_bytes(sock, source, size):
         sock.sendall(chunk)
         remaining -= len(chunk)
 
-
 # Hash the bytes as they are written and check them against the sender's digest.
 def receive_file_bytes(sock, destination, size, expected_sha256):
     digest = hashlib.sha256()

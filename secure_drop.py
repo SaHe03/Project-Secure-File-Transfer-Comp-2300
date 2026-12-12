@@ -1,4 +1,5 @@
 import os
+from certs import ca_exists
 from users import login, register
 from contact import add_contact, list_contacts
 from crypt import wipe_key

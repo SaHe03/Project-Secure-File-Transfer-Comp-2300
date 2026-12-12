@@ -17,3 +17,4 @@ This creates a local test CA and certificates for Alice and Bob in `test_certifi
 - `bob_private_key.pem` remains only in the Bob client.
 
 The project does not run a CA server. The CA signs certificates once outside SecureDrop, as the assignment assumes that a trusted CA already exists.
+

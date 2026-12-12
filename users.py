@@ -76,9 +76,6 @@ def register(cred_path):
     users = load_users(cred_path)
     if not users:
         print("No users are registered with this client.")
-    if not ca_exists():
-        print("No certificate authority found. Run: python3 certs.py")
-        return None
     while True:
         enter = input("Do you want to register a new user (y/n)? ").strip().lower()
         if enter == "n":
