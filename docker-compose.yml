@@ -1,16 +1,22 @@
 services:
   alice:
     build: .
+    stdin_open: true
+    tty: true
+    environment:
+      - SD_PEERS=bob:50000
+      - SD_TCP_PORT=50000
     volumes:
-      - ./test_certificates/ca_certificate.pem:/identity/ca_certificate.pem:ro
-      - ./test_certificates/alice_certificate.pem:/identity/user_certificate.pem:ro
-      - ./test_certificates/alice_private_key.pem:/identity/user_private_key.pem:ro
-    command: ["python", "verify_identity.py", "/identity/ca_certificate.pem", "/identity/user_certificate.pem", "/identity/user_private_key.pem"]
+      - ./ca_cert.pem:/app/ca_cert.pem:ro
+      - ./ca_key.pem:/app/ca_key.pem:ro
 
   bob:
     build: .
+    stdin_open: true
+    tty: true
+    environment:
+      - SD_PEERS=alice:50000
+      - SD_TCP_PORT=50000
     volumes:
-      - ./test_certificates/ca_certificate.pem:/identity/ca_certificate.pem:ro
-      - ./test_certificates/bob_certificate.pem:/identity/user_certificate.pem:ro
-      - ./test_certificates/bob_private_key.pem:/identity/user_private_key.pem:ro
-    command: ["python", "verify_identity.py", "/identity/ca_certificate.pem", "/identity/user_certificate.pem", "/identity/user_private_key.pem"]
+      - ./ca_cert.pem:/app/ca_cert.pem:ro
+      - ./ca_key.pem:/app/ca_key.pem:ro
