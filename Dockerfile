@@ -5,4 +5,6 @@ WORKDIR /app
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY verify_identity.py /app/verify_identity.py
+COPY . /app
+
+CMD ["python", "-u", "secure_drop.py"]
