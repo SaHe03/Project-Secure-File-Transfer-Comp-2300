@@ -10,7 +10,7 @@ idNumber = None
 
 def show_help():
     print('"add"      -> Add a new contact')
-    print('"contacts" -> List all saved contacts')
+    #print('"contacts" -> List all saved contacts')
     print('"list"     -> List all online contacts')
     print('"send"     -> Send a file to an online contact')
     print('"help"     -> Show commands')
@@ -35,8 +35,8 @@ def scan_input(user_id, key, node):
         case "add":
             add_contact(user_id, key)
 
-        case "contacts":
-            list_contacts(user_id, key)
+        #case "contacts":
+         #   list_contacts(user_id, key)
 
         case "list":
             node.list_online_contacts()
@@ -81,9 +81,9 @@ def main():
         return
 
     node = NetworkNode(idNumber, key)
-    node.start()
 
     try:
+        node.start()
         while True:
             scan_input(idNumber, key, node)
     except (KeyboardInterrupt, EOFError):

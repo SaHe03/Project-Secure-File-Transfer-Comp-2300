@@ -1,5 +1,6 @@
 # keys + certs for M4. run once to make the CA: python3 certs.py
 import os
+import secrets
 from datetime import datetime, timedelta, timezone
 
 from cryptography import x509
@@ -52,7 +53,12 @@ def create_user_cert(user_id, email, file_key):
         ca_cert = x509.load_pem_x509_certificate(f.read())
 
     key = ec.generate_private_key(ec.SECP256R1())
-    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, email)])
+    # Sign a random device ID alongside the account email when issuing the certificate.
+    device_id = secrets.token_hex(16)
+    subject = x509.Name([
+        x509.NameAttribute(NameOID.COMMON_NAME, email),
+        x509.NameAttribute(NameOID.SERIAL_NUMBER, device_id),
+    ])
     cert = _build_cert(subject, ca_cert.subject, key.public_key(), ca_key, 365, False, email)
 
     with open(f"user_{user_id}_key.pem", "wb") as f:

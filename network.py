@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from certs import CA_CERT
-from contact import load_contacts
+from contact import check_and_save_received_sequence, load_contacts, reserve_send_sequence
 from file_transfer import (
     MAX_FILE_BYTES,
     make_transfer_nonce,
@@ -111,6 +111,7 @@ class NetworkNode:
     def _build_ssl_context(self, server_side=False):
         purpose = ssl.PROTOCOL_TLS_SERVER if server_side else ssl.PROTOCOL_TLS_CLIENT
         ctx = ssl.SSLContext(purpose)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_3
         ctx.load_verify_locations(cafile=CA_CERT)
         ctx.verify_mode = ssl.CERT_REQUIRED
         if not server_side:
@@ -332,6 +333,8 @@ class NetworkNode:
             reply = recv_json(sock)
         finally:
             sock.settimeout(previous_timeout)
+        if reply == {"type": "FILE_REJECTED", "reason": "SEQUENCE_REJECTED"}:
+            raise ConnectionError("The recipient could not verify the transfer sequence.")
         if reply == {"type": "FILE_REJECTED"}:
             raise ConnectionError("The recipient received the offer but did not accept it.")
         if reply != {"type": "FILE_READY"}:
@@ -366,6 +369,15 @@ class NetworkNode:
             or any(char not in "0123456789abcdef" for char in expected_sha256)
         ):
             send_json(sock, {"type": "FILE_REJECTED"})
+            return
+
+        # Save the checked sequence for the TLS-authenticated sender before prompting.
+        try:
+            check_and_save_received_sequence(
+                self.user_id, self.key, peer_email, req.get("sequence"),
+            )
+        except (OSError, ValueError):
+            send_json(sock, {"type": "FILE_REJECTED", "reason": "SEQUENCE_REJECTED"})
             return
 
         save_dir = Path("received")
@@ -408,6 +420,7 @@ class NetworkNode:
                 "size": file_size,
                 "sha256": sha256,
                 "nonce": make_transfer_nonce(self.user_id),
+                "sequence": reserve_send_sequence(self.user_id, self.key),
             }
 
             for address in self.discover_peers():
