@@ -11,7 +11,13 @@ from tempfile import TemporaryDirectory
 
 from certs import CA_CERT
 from contact import load_contacts
-from file_transfer import MAX_FILE_BYTES, prepare_file, receive_file_bytes, send_file_bytes
+from file_transfer import (
+    MAX_FILE_BYTES,
+    make_transfer_nonce,
+    prepare_file,
+    receive_file_bytes,
+    send_file_bytes,
+)
 
 UDP_DISCOVERY_PORT = 50000
 MAX_HEADER_BYTES = 1024 * 1024
@@ -401,6 +407,7 @@ class NetworkNode:
                 "name": os.path.basename(file_path),
                 "size": file_size,
                 "sha256": sha256,
+                "nonce": make_transfer_nonce(self.user_id),
             }
 
             for address in self.discover_peers():

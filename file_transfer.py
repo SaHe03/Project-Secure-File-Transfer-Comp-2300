@@ -1,8 +1,12 @@
 import hashlib
-
+import secrets
 
 FILE_CHUNK_BYTES = 64 * 1024
 MAX_FILE_BYTES = 1024**3
+
+
+def make_transfer_nonce(user_id):
+    return f"{user_id}:{secrets.randbits(128):032x}"
 
 
 # Hash the source before connecting, then rewind the same file for streaming.
@@ -15,10 +19,9 @@ def prepare_file(source):
         if size > MAX_FILE_BYTES:
             raise ValueError("The file is larger than the transfer limit.")
         digest.update(chunk)
-
+    
     source.seek(0)
     return size, digest.hexdigest()
-
 
 # Send exactly the byte count promised in the offer.
 def send_file_bytes(sock, source, size):

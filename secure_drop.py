@@ -6,7 +6,7 @@ from crypt import wipe_key
 from network import NetworkNode
 
 CRED_PATH = "user_creds.txt"
-
+idNumber = None
 
 def show_help():
     print('"add"      -> Add a new contact')
